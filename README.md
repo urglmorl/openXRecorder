@@ -90,6 +90,8 @@ Notes for contributors:
 
 ## License
 
-TBD. Intended to be permissive (MIT-style); a formal `LICENSE` file will be added. Until then, ask before redistributing.
+Licensed under the GNU Affero General Public License v3.0 — see [`LICENSE`](LICENSE) for the full text.
+
+AGPL-3.0 is a strong copyleft license: if you modify this code and run your modified version as a network service, you must make your modified source available to the users of that service. For local use, build, and redistribution of source or binaries, the usual GPL terms apply.
 
 Issues and pull requests welcome.
