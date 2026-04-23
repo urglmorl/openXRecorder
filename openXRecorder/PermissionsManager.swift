@@ -64,8 +64,8 @@ final class PermissionsManager {
     func showScreenRecordingRestartAlert() {
         let alert = NSAlert()
         alert.messageText = "Screen Recording permission granted"
-        alert.informativeText = "Quit and reopen Recorder for the permission to take effect."
-        alert.addButton(withTitle: "Quit Recorder")
+        alert.informativeText = "Quit and reopen openXRecorder for the permission to take effect."
+        alert.addButton(withTitle: "Quit openXRecorder")
         alert.alertStyle = .informational
         alert.runModal()
         NSApp.terminate(nil)

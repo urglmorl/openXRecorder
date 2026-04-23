@@ -19,7 +19,7 @@ final class SettingsStore {
         let movies = (try? FileManager.default.url(
             for: .moviesDirectory, in: .userDomainMask, appropriateFor: nil, create: false
         )) ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Movies")
-        return movies.appendingPathComponent("Recorder", isDirectory: true)
+        return movies.appendingPathComponent("openXRecorder", isDirectory: true)
     }
 
     var isOutputFolderCustom: Bool {

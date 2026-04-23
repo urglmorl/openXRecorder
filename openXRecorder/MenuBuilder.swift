@@ -149,7 +149,7 @@ enum MenuBuilder {
     }
 
     private static func quitItem() -> NSMenuItem {
-        NSMenuItem(title: "Quit Recorder",
+        NSMenuItem(title: "Quit openXRecorder",
                    action: #selector(NSApplication.terminate(_:)),
                    keyEquivalent: "q")
     }
@@ -167,7 +167,7 @@ enum MenuBuilder {
         sub.addItem(.separator())
         sub.addItem(command("Change Output Folder…", .changeOutputFolder, target: target, action: action))
         if store.isOutputFolderCustom {
-            sub.addItem(command("Reset to ~/Movies/Recorder", .resetOutputFolder, target: target, action: action))
+            sub.addItem(command("Reset to ~/Movies/openXRecorder", .resetOutputFolder, target: target, action: action))
         }
 
         sub.addItem(.separator())

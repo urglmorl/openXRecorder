@@ -1,6 +1,6 @@
 # openXRecorder
 
-<img src="Recorder/Assets.xcassets/AppIcon.appiconset/icon_256.png" width="128" align="right">
+<img src="openXopenXRecorder/Assets.xcassets/AppIcon.appiconset/icon_256.png" width="128" align="right">
 
 A minimalist macOS menu bar app for recording a display or a single window, with system audio and microphone captured as **two separate tracks** so each one can be edited independently in post.
 
@@ -11,7 +11,7 @@ No Dock icon, no window — the app lives entirely in the menu bar.
 - Record any display, or any specific window on any Space.
 - System audio and microphone are written as **two independent AAC tracks** (no mixing), so either can be muted or edited separately.
 - A left-click on the menu bar icon during recording stops immediately — no menu digging.
-- Configurable output folder (default: `~/Movies/Recorder`).
+- Configurable output folder (default: `~/Movies/openXRecorder`).
 - Output: HEVC video + AAC audio in a QuickTime `.mov` container.
 
 ## Requirements
@@ -24,7 +24,7 @@ No Dock icon, no window — the app lives entirely in the menu bar.
 ```bash
 git clone git@github.com:urglmorl/openXRecorder.git
 cd openXRecorder
-open Recorder.xcodeproj
+open openXRecorder.xcodeproj
 ```
 
 Then ⌘R in Xcode.
@@ -56,7 +56,7 @@ The output `.mov` contains one video track and two independent audio tracks:
 Final Cut, iMovie, DaVinci Resolve, `ffplay`, and `mpv` all see both tracks. **QuickTime Player plays only track 1** by default — that is a QuickTime Player limitation, not a recording issue. Verify with `ffprobe`:
 
 ```bash
-ffprobe -hide_banner ~/Movies/Recorder/Recording-*.mov
+ffprobe -hide_banner ~/Movies/openXRecorder/Recording-*.mov
 # → 1 video (hevc) + 2 audio (aac, 48 kHz, stereo)
 ```
 
@@ -72,15 +72,15 @@ ffprobe -hide_banner ~/Movies/Recorder/Recording-*.mov
 
 | File | Role |
 |---|---|
-| [`RecorderApp.swift`](Recorder/RecorderApp.swift) | SwiftUI `@main` bootstrapping `AppDelegate` |
-| [`StatusBarController.swift`](Recorder/StatusBarController.swift) | Owns `NSStatusItem`, routes menu actions to the engine |
-| [`MenuBuilder.swift`](Recorder/MenuBuilder.swift) | Pure function producing `NSMenu` from `(state, content)` |
-| [`CaptureTarget.swift`](Recorder/CaptureTarget.swift) | `enum { display, window }` with `SCContentFilter` and pixel-size helpers |
-| [`SharedContent.swift`](Recorder/SharedContent.swift) | Wraps `SCShareableContent.current` with filtering |
-| [`PermissionsManager.swift`](Recorder/PermissionsManager.swift) | TCC preflight and request; deep-links into System Settings |
-| [`RecordingEngine.swift`](Recorder/RecordingEngine.swift) | `SCStream` + `AVCaptureSession` + `AVAssetWriter` orchestrator |
-| [`MicrophoneCapture.swift`](Recorder/MicrophoneCapture.swift) | `AVCaptureSession` microphone capture |
-| [`SettingsStore.swift`](Recorder/SettingsStore.swift) | `UserDefaults`-backed output-folder persistence |
+| [`OpenXRecorderApp.swift`](openXRecorder/OpenXRecorderApp.swift) | SwiftUI `@main` bootstrapping `AppDelegate` |
+| [`StatusBarController.swift`](openXRecorder/StatusBarController.swift) | Owns `NSStatusItem`, routes menu actions to the engine |
+| [`MenuBuilder.swift`](openXRecorder/MenuBuilder.swift) | Pure function producing `NSMenu` from `(state, content)` |
+| [`CaptureTarget.swift`](openXRecorder/CaptureTarget.swift) | `enum { display, window }` with `SCContentFilter` and pixel-size helpers |
+| [`SharedContent.swift`](openXRecorder/SharedContent.swift) | Wraps `SCShareableContent.current` with filtering |
+| [`PermissionsManager.swift`](openXRecorder/PermissionsManager.swift) | TCC preflight and request; deep-links into System Settings |
+| [`RecordingEngine.swift`](openXRecorder/RecordingEngine.swift) | `SCStream` + `AVCaptureSession` + `AVAssetWriter` orchestrator |
+| [`MicrophoneCapture.swift`](openXRecorder/MicrophoneCapture.swift) | `AVCaptureSession` microphone capture |
+| [`SettingsStore.swift`](openXRecorder/SettingsStore.swift) | `UserDefaults`-backed output-folder persistence |
 
 Notes for contributors:
 

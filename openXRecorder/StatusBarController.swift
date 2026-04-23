@@ -83,7 +83,7 @@ final class StatusBarController: NSObject {
             button.image = image
         default:
             let image = NSImage(systemSymbolName: "record.circle",
-                                accessibilityDescription: "Recorder")
+                                accessibilityDescription: "openXRecorder")
             button.image = image
         }
     }
