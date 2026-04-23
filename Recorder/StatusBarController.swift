@@ -110,6 +110,16 @@ final class StatusBarController: NSObject {
         case .openRecordingsFolder:       openRecordingsFolder()
         case .changeOutputFolder:         chooseOutputFolder()
         case .resetOutputFolder:          SettingsStore.shared.resetOutputFolder()
+        case .refreshSources:             refreshSources()
+        }
+    }
+
+    private func refreshSources() {
+        content = nil
+        Task { @MainActor in
+            if let fetched = try? await SharedContent.fetch() {
+                self.content = fetched
+            }
         }
     }
 

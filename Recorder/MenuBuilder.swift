@@ -15,6 +15,7 @@ enum MenuCommand {
     case openRecordingsFolder
     case changeOutputFolder
     case resetOutputFolder
+    case refreshSources
 }
 
 @MainActor
@@ -42,6 +43,29 @@ enum MenuBuilder {
 
         case .idle:
             if let content {
+                // Quick actions — one click to record the most common targets.
+                var addedQuick = false
+                if let main = content.mainDisplay {
+                    menu.addItem(command(
+                        "Record Main Display (\(main.width)×\(main.height))",
+                        .start(.display(main)),
+                        target: target, action: action
+                    ))
+                    addedQuick = true
+                }
+                if let front = content.frontmostWindow {
+                    let appName = front.owningApplication?.applicationName ?? "Window"
+                    menu.addItem(command(
+                        "Record Frontmost Window — \(appName)",
+                        .start(.window(front)),
+                        target: target, action: action
+                    ))
+                    addedQuick = true
+                }
+                if addedQuick {
+                    menu.addItem(.separator())
+                }
+
                 if !content.displays.isEmpty {
                     let displays = NSMenuItem(title: "Displays", action: nil, keyEquivalent: "")
                     displays.submenu = buildDisplaysSubmenu(content.displays, target: target, action: action)
@@ -55,6 +79,8 @@ enum MenuBuilder {
                 if content.displays.isEmpty && content.windowsByApp.isEmpty {
                     menu.addItem(header("No displays or windows available"))
                 }
+
+                menu.addItem(command("Refresh Sources", .refreshSources, target: target, action: action))
             } else {
                 menu.addItem(header("Loading…"))
             }
