@@ -1,43 +1,47 @@
+import Accelerate
 import AVFoundation
 import CoreMedia
-import Darwin
 
 protocol MicrophoneCaptureDelegate: AnyObject {
     func microphoneCapture(_ capture: MicrophoneCapture, didOutput buffer: CMSampleBuffer)
 }
 
-/// Microphone capture built on `AVAudioEngine`.
+/// Microphone capture via `AVCaptureSession` (non-ducking — unlike
+/// `AVAudioEngine` with Voice Processing I/O, this does not tell macOS
+/// we're in a "voice chat" session, so other apps' audio keeps its
+/// normal volume while we record).
 ///
-/// When `voiceProcessingEnabled` is true, the input node runs through
-/// Apple's Voice Processing I/O unit (`kAudioUnitSubType_VoiceProcessingIO`).
-/// That unit handles noise suppression, echo cancellation, and automatic
-/// gain control — the same pipeline FaceTime uses. When silent, VPIO
-/// outputs near-zero samples; when speaking, it outputs cleaned voice.
-///
-/// The tap block delivers `AVAudioPCMBuffer`s on the audio render thread.
-/// We convert each to a `CMSampleBuffer` with a host-clock presentation
-/// timestamp (matching what ScreenCaptureKit produces for video), so the
-/// `AVAssetWriter` microphone track lines up with the rest of the file.
+/// When `noiseGateEnabled` is true, each delivered sample buffer is
+/// measured (RMS, in Float32-PCM space). If it falls below the gate
+/// threshold, the underlying `CMBlockBuffer`'s bytes are zeroed in
+/// place before the buffer is handed to the delegate — so quiet periods
+/// become actual silence in the recorded mic track, while speech passes
+/// through untouched.
 final class MicrophoneCapture: NSObject, @unchecked Sendable {
     nonisolated(unsafe) weak var delegate: (any MicrophoneCaptureDelegate)?
 
-    private let engine = AVAudioEngine()
-    private var isRunning = false
+    private let session = AVCaptureSession()
+    private let output  = AVCaptureAudioDataOutput()
+    private let queue   = DispatchQueue(label: "recorder.mic", qos: .userInteractive)
 
-    /// Whether Apple's Voice Processing I/O (noise suppression + AGC +
-    /// echo cancellation) is applied. Read once at `start()`.
-    var voiceProcessingEnabled = true
+    /// When true, the RMS-based gate is applied. Read on every sample.
+    var noiseGateEnabled = true
+
+    /// RMS threshold (normalized for Float32 PCM, roughly −44 dBFS).
+    /// Anything below is treated as silence. Fixed value chosen to sit
+    /// below normal speech but above room/HVAC noise.
+    private let gateThreshold: Float = 0.006
 
     enum MicrophoneError: Error, LocalizedError {
-        case engineStartFailed(Error)
-        case voiceProcessingFailed(Error)
+        case noMicrophone
+        case cannotAddInput
+        case cannotAddOutput
 
         var errorDescription: String? {
             switch self {
-            case .engineStartFailed(let e):
-                return "Microphone engine failed to start: \(e.localizedDescription)"
-            case .voiceProcessingFailed(let e):
-                return "Voice processing setup failed: \(e.localizedDescription)"
+            case .noMicrophone:    return "No microphone device was found."
+            case .cannotAddInput:  return "Cannot attach the microphone input to the capture session."
+            case .cannotAddOutput: return "Cannot attach the audio output to the capture session."
             }
         }
     }
@@ -45,107 +49,99 @@ final class MicrophoneCapture: NSObject, @unchecked Sendable {
     override init() { super.init() }
 
     func start() throws {
-        guard !isRunning else { return }
+        guard !session.isRunning else { return }
 
-        let input = engine.inputNode
+        session.beginConfiguration()
 
-        // Voice processing must be toggled before the first tap / start.
-        // setVoiceProcessingEnabled(false) fails if VPIO was never enabled,
-        // so we try-enable and swallow the disable-failure case.
-        if voiceProcessingEnabled {
-            do {
-                try input.setVoiceProcessingEnabled(true)
-            } catch {
-                throw MicrophoneError.voiceProcessingFailed(error)
-            }
-        } else {
-            try? input.setVoiceProcessingEnabled(false)
+        for i in session.inputs  { session.removeInput(i) }
+        for o in session.outputs { session.removeOutput(o) }
+
+        guard let device = AVCaptureDevice.default(for: .audio) else {
+            session.commitConfiguration()
+            throw MicrophoneError.noMicrophone
         }
-
-        let format = input.outputFormat(forBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, time in
-            self?.forward(buffer: buffer, time: time)
+        let input = try AVCaptureDeviceInput(device: device)
+        guard session.canAddInput(input) else {
+            session.commitConfiguration()
+            throw MicrophoneError.cannotAddInput
         }
+        session.addInput(input)
 
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            input.removeTap(onBus: 0)
-            throw MicrophoneError.engineStartFailed(error)
+        output.setSampleBufferDelegate(self, queue: queue)
+        guard session.canAddOutput(output) else {
+            session.commitConfiguration()
+            throw MicrophoneError.cannotAddOutput
         }
-        isRunning = true
+        session.addOutput(output)
+
+        session.commitConfiguration()
+        session.startRunning()
     }
 
     func stop() {
-        guard isRunning else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        isRunning = false
+        guard session.isRunning else { return }
+        session.stopRunning()
     }
+}
 
-    // MARK: - Tap handler
+// MARK: - AVCapture delegate
 
-    private func forward(buffer: AVAudioPCMBuffer, time: AVAudioTime) {
-        guard let sampleBuffer = Self.makeSampleBuffer(from: buffer, time: time) else { return }
+extension MicrophoneCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
+    func captureOutput(_ output: AVCaptureOutput,
+                       didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        if noiseGateEnabled, isBelowGate(sampleBuffer) {
+            silenceInPlace(sampleBuffer)
+        }
         delegate?.microphoneCapture(self, didOutput: sampleBuffer)
     }
 
-    private static func makeSampleBuffer(from pcm: AVAudioPCMBuffer, time: AVAudioTime) -> CMSampleBuffer? {
-        // Format description from the PCM format.
-        var formatDesc: CMAudioFormatDescription?
-        let fmtStatus = CMAudioFormatDescriptionCreate(
-            allocator: kCFAllocatorDefault,
-            asbd: pcm.format.streamDescription,
-            layoutSize: 0, layout: nil,
-            magicCookieSize: 0, magicCookie: nil,
-            extensions: nil,
-            formatDescriptionOut: &formatDesc
-        )
-        guard fmtStatus == noErr, let formatDesc else { return nil }
+    private func isBelowGate(_ buffer: CMSampleBuffer) -> Bool {
+        guard
+            let formatDesc = CMSampleBufferGetFormatDescription(buffer),
+            let asbdPtr    = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)
+        else { return false }
+        let asbd = asbdPtr.pointee
 
-        // Host-clock PTS (mach_absolute_time → nanoseconds → CMTime).
-        let pts = hostTimeToCMTime(time.hostTime)
+        // Only handle Float32 PCM. AVCaptureAudioDataOutput delivers that
+        // by default on macOS; if the format is ever different, skip the
+        // gate rather than risk misinterpreting bytes.
+        let isPCM   = asbd.mFormatID == kAudioFormatLinearPCM
+        let isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+        let is32bit = asbd.mBitsPerChannel == 32
+        guard isPCM, isFloat, is32bit else { return false }
 
-        var sampleBuffer: CMSampleBuffer?
-        var timing = CMSampleTimingInfo(
-            duration: CMTime(value: 1, timescale: Int32(pcm.format.sampleRate)),
-            presentationTimeStamp: pts,
-            decodeTimeStamp: .invalid
-        )
-        let sbStatus = CMSampleBufferCreate(
-            allocator: kCFAllocatorDefault,
-            dataBuffer: nil,
-            dataReady: false,
-            makeDataReadyCallback: nil,
-            refcon: nil,
-            formatDescription: formatDesc,
-            sampleCount: CMItemCount(pcm.frameLength),
-            sampleTimingEntryCount: 1,
-            sampleTimingArray: &timing,
-            sampleSizeEntryCount: 0,
-            sampleSizeArray: nil,
-            sampleBufferOut: &sampleBuffer
-        )
-        guard sbStatus == noErr, let sampleBuffer else { return nil }
+        guard let block = CMSampleBufferGetDataBuffer(buffer) else { return false }
+        var length = 0
+        var rawPointer: UnsafeMutablePointer<Int8>?
+        guard CMBlockBufferGetDataPointer(
+            block,
+            atOffset: 0,
+            lengthAtOffsetOut: &length,
+            totalLengthOut: nil,
+            dataPointerOut: &rawPointer
+        ) == kCMBlockBufferNoErr, let rawPointer, length > 0 else { return false }
 
-        // Attach the raw PCM data. The API copies, so reusing `pcm` after is safe.
-        let dataStatus = CMSampleBufferSetDataBufferFromAudioBufferList(
-            sampleBuffer,
-            blockBufferAllocator: kCFAllocatorDefault,
-            blockBufferMemoryAllocator: kCFAllocatorDefault,
-            flags: 0,
-            bufferList: pcm.audioBufferList
-        )
-        guard dataStatus == noErr else { return nil }
+        let count = length / MemoryLayout<Float>.size
+        let samples = rawPointer.withMemoryRebound(to: Float.self, capacity: count) { $0 }
 
-        return sampleBuffer
+        var meanSquare: Float = 0
+        vDSP_measqv(samples, 1, &meanSquare, vDSP_Length(count))
+        let rms = sqrtf(meanSquare)
+        return rms < gateThreshold
     }
 
-    private static func hostTimeToCMTime(_ hostTime: UInt64) -> CMTime {
-        var timebase = mach_timebase_info_data_t()
-        mach_timebase_info(&timebase)
-        let nanos = hostTime &* UInt64(timebase.numer) / UInt64(timebase.denom)
-        return CMTime(value: CMTimeValue(nanos), timescale: 1_000_000_000)
+    private func silenceInPlace(_ buffer: CMSampleBuffer) {
+        guard let block = CMSampleBufferGetDataBuffer(buffer) else { return }
+        var length = 0
+        var rawPointer: UnsafeMutablePointer<Int8>?
+        guard CMBlockBufferGetDataPointer(
+            block,
+            atOffset: 0,
+            lengthAtOffsetOut: &length,
+            totalLengthOut: nil,
+            dataPointerOut: &rawPointer
+        ) == kCMBlockBufferNoErr, let rawPointer, length > 0 else { return }
+        memset(rawPointer, 0, length)
     }
 }
