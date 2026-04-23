@@ -171,7 +171,7 @@ enum MenuBuilder {
         }
 
         sub.addItem(.separator())
-        let nr = command("Noise Reduction (Voice Isolation)", .toggleNoiseReduction, target: target, action: action)
+        let nr = command("Noise Gate (silence background when quiet)", .toggleNoiseReduction, target: target, action: action)
         nr.state = store.noiseReductionEnabled ? .on : .off
         sub.addItem(nr)
 
