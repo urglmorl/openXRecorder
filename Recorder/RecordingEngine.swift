@@ -104,6 +104,7 @@ final class RecordingEngine: NSObject {
         }
 
         let mic = MicrophoneCapture()
+        mic.voiceProcessingEnabled = SettingsStore.shared.noiseReductionEnabled
         mic.delegate = self
         do {
             try mic.start()

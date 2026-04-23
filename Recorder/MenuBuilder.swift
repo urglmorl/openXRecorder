@@ -16,6 +16,7 @@ enum MenuCommand {
     case changeOutputFolder
     case resetOutputFolder
     case refreshSources
+    case toggleNoiseReduction
 }
 
 @MainActor
@@ -168,6 +169,11 @@ enum MenuBuilder {
         if store.isOutputFolderCustom {
             sub.addItem(command("Reset to ~/Movies/Recorder", .resetOutputFolder, target: target, action: action))
         }
+
+        sub.addItem(.separator())
+        let nr = command("Noise Reduction (Voice Isolation)", .toggleNoiseReduction, target: target, action: action)
+        nr.state = store.noiseReductionEnabled ? .on : .off
+        sub.addItem(nr)
 
         root.submenu = sub
         return root

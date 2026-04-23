@@ -111,6 +111,7 @@ final class StatusBarController: NSObject {
         case .changeOutputFolder:         chooseOutputFolder()
         case .resetOutputFolder:          SettingsStore.shared.resetOutputFolder()
         case .refreshSources:             refreshSources()
+        case .toggleNoiseReduction:       SettingsStore.shared.setNoiseReduction(!SettingsStore.shared.noiseReductionEnabled)
         }
     }
 
